@@ -1026,8 +1026,15 @@ mean <b>first notable shipped implementation</b>, not invention, and contested c
 /* ============================== ASSETS ================================= */
 function assets() {
   writeRaw('styles.css', fs.readFileSync(path.join(__dirname, 'static', 'styles.css'), 'utf8'));
-  writeRaw('app.js', fs.readFileSync(path.join(__dirname, 'static', 'app.js'), 'utf8'));
-  writeRaw('gog.js', fs.readFileSync(path.join(__dirname, 'static', 'gog.js'), 'utf8'));
+  /* One script per page, not two: every page view was paying a second CDN
+     request for gog.js. site.js carries both under a new URL, because app.js is
+     served immutable and browsers holding the old copy would never refetch it.
+     app.js and gog.js are still written for pages cached before this deploy. */
+  const appJs = fs.readFileSync(path.join(__dirname, 'static', 'app.js'), 'utf8');
+  const gogJs = fs.readFileSync(path.join(__dirname, 'static', 'gog.js'), 'utf8');
+  writeRaw('site.js', appJs + '\n' + gogJs);
+  writeRaw('app.js', appJs);
+  writeRaw('gog.js', gogJs);
   writeRaw('favicon.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#06070d"/><circle cx="8" cy="16" r="3.2" fill="#4cc9f0"/><circle cx="19" cy="9" r="2.6" fill="#ffd166"/><circle cx="19" cy="23" r="2.6" fill="#f472b6"/><circle cx="27" cy="16" r="2.2" fill="#22c55e"/><g stroke="#3c4f7d" stroke-width="1.5" fill="none"><path d="M11 16 Q15 16 17 10"/><path d="M11 16 Q15 16 17 22"/><path d="M21.5 9.6 Q25 12 26 14"/></g></svg>`);
 
   const idx = T.G.nodes.map(n => ({
@@ -1053,15 +1060,19 @@ function assets() {
     for (const f of fs.readdirSync(ogDir)) fs.copyFileSync(path.join(ogDir, f), path.join(OUT, 'og', f));
   }
 
-  /* Answer engines are a real referral source for a reference dataset, and
-     several of them read a separate opt-in signal. Name the ones that matter
-     explicitly rather than relying on the wildcard, and point them at llms.txt. */
-  const AI_AGENTS = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'Claude-SearchBot',
-    'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot-Extended', 'Bingbot', 'CCBot',
-    'meta-externalagent', 'Amazonbot', 'DuckAssistBot', 'cohere-ai', 'MistralAI-User', 'YouBot'];
+  /* Answer engines are a real referral source for a reference dataset, so the
+     search and user-triggered agents stay allowed. Bulk training crawlers send
+     no referrals and re-crawl all 1,245 pages and their assets on every pass;
+     each fetch is a billed CDN request, so they are turned away. */
+  const ANSWER_AGENTS = ['OAI-SearchBot', 'ChatGPT-User', 'Claude-User', 'Claude-SearchBot',
+    'PerplexityBot', 'Perplexity-User', 'DuckAssistBot', 'MistralAI-User', 'Bingbot', 'Googlebot'];
+  const TRAINING_CRAWLERS = ['GPTBot', 'ClaudeBot', 'CCBot', 'Google-Extended', 'Applebot-Extended',
+    'meta-externalagent', 'Amazonbot', 'Bytespider', 'cohere-ai', 'YouBot', 'AhrefsBot', 'SemrushBot',
+    'MJ12bot', 'DotBot', 'PetalBot', 'Timpibot', 'ImagesiftBot', 'Diffbot'];
   writeRaw('robots.txt',
-    `User-agent: *\nAllow: /\n\n` +
-    AI_AGENTS.map(a => `User-agent: ${a}\nAllow: /\n`).join('\n') +
+    `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /*?\nCrawl-delay: 10\n\n` +
+    ANSWER_AGENTS.map(a => `User-agent: ${a}\nAllow: /\nDisallow: /api/\nDisallow: /*?\n`).join('\n') + '\n' +
+    TRAINING_CRAWLERS.map(a => `User-agent: ${a}\nDisallow: /\n`).join('\n') +
     `\n# Machine-readable summary of this dataset\n# ${SITE}/llms.txt\n\nSitemap: ${SITE}/sitemap.xml\n`);
 
   /* llms.txt — the emerging convention for handing a model a compact, correct
